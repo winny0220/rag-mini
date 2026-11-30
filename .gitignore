@@ -1,0 +1,11 @@
+# 金鑰與設定：永遠不進 git
+.env
+*.key
+
+# 私有教材（老師的智慧財產，不公開）
+private_docs/
+
+# 向量資料庫與快取
+.chroma/
+__pycache__/
+.ipynb_checkpoints/
