@@ -1,0 +1,51 @@
+[
+  {
+    "id": 1,
+    "question": "為什麼要用多階段建置？",
+    "expect": "answer",
+    "needs_private_docs": true,
+    "standard_points": "只有程式碼和套件封進映像，啟動時不用掛載、不用安裝，已經是成品（例如：冷凍調理包）的形狀。不含建置工具，image 更小、更安全。（也包含最小權限、可自我健康檢查。）"
+  },
+  {
+    "id": 2,
+    "question": "為什麼金鑰不能寫進 Dockerfile？",
+    "expect": "answer",
+    "needs_private_docs": false,
+    "standard_points": "映像會被交付、被下載，所以金鑰永遠不寫進程式，寫 .dockerignore 避免夾帶 image 機密。"
+  },
+  {
+    "id": 3,
+    "question": "部署到正式環境時為什麼不要用 latest 標籤？",
+    "expect": "answer",
+    "needs_private_docs": false,
+    "standard_points": "latest 開發、臨時展示使用，會一直變，正式環境不要用。正式環境使用版本編號（SHA），一長串英數字，有唯一、不會變的特性，自動化、部署、回溯時使用。用 commit SHA 像調理包批號。"
+  },
+  {
+    "id": 4,
+    "question": "CI 流程要怎麼處理 API 金鑰？",
+    "expect": "answer",
+    "needs_private_docs": false,
+    "standard_points": "CI 裡刻意不放金鑰；沒有金鑰時網站自動切到示範模式（Mock），出問題時先優雅降級。CI 仍能啟動容器、通過健康檢查。真正的金鑰只在部署時注入，平常放 Secrets，並先寫好忽略清單，再建立含金鑰的檔案。"
+  },
+  {
+    "id": 5,
+    "question": "PaaS 和自己用 Docker 部署要怎麼選？",
+    "expect": "answer",
+    "needs_private_docs": false,
+    "standard_points": "看團隊規模與維運能力。單一服務用 Docker，一台機器多個服務用 Compose，大規模、有專職維運才上 K8s，小團隊想專心做產品就用 PaaS。"
+  },
+  {
+    "id": 6,
+    "question": "Kubernetes 的 Pod 要怎麼設定副本數？",
+    "expect": "no_answer",
+    "needs_private_docs": false,
+    "standard_points": "資料中沒有找到"
+  },
+  {
+    "id": 7,
+    "question": "怎麼用 Terraform 建立 AWS 的 VPC？",
+    "expect": "no_answer",
+    "needs_private_docs": false,
+    "standard_points": "資料中沒有找到"
+  }
+]
