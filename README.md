@@ -2,7 +2,10 @@
 
 用 RAG（檢索增強生成）讓模型「只根據我整理的課程摘要」回答問題，資料裡沒有的就說沒有。
 
-> 狀態（2026-11-30）：先在 Kaggle notebook 驗證流程，再把 notebook 整理成 `rag_demo.py`，於 GitHub Codespaces 實跑全部測試題，兩個環境的結論一致。
+> 狀態（2026-12-01）：**已部署上線** → Demo：https://rag-mini-winny.onrender.com
+> 流程：Kaggle notebook 驗證 → 整理成 `rag_demo.py` → FastAPI 服務化 → Docker 容器化 → GitHub Actions CI（冒煙測試）→ 發布至 GHCR → 部署至 Render。
+>
+> ⏳ 使用免費方案，閒置一段時間會休眠，第一次開啟可能要等約 50 秒。
 
 ## 它做什麼
 
@@ -63,7 +66,7 @@ python rag_demo.py test --fake-embed --retrieval-only
 - 兩種反例刻意設計：「主題相近但細節不存在」（資料提到 K8s，但沒有 Pod 操作）與「完全無關」。
 - 檢索距離（本次 7 題的觀察，**不是通用門檻**）：明確命中約 0.33～0.38；相關但分散在多塊約 0.46；資料裡沒有但主題相近約 0.72；完全無關約 0.81 以上。
 
-## v2：包成 API 服務（2026-12-01，開發中）
+## v2：API 服務與雲端部署（2026-12-01）
 
 把 `rag_demo.py` 驗證過的流程包成 FastAPI 服務，沿用我在 codespaces-lab 練過的容器化與 CI 流程。
 
@@ -86,10 +89,22 @@ docker build -t rag-mini . && docker run -p 8000:8000 -e GOOGLE_API_KEY rag-mini
 
 **CI（GitHub Actions）**：建映像 → 冒煙測試（不放金鑰：確認服務啟動、版本正確、處於示範模式、書架找得到 3 段）→ 通過才以 commit SHA 推到 GHCR。私有教材被 `.dockerignore` 排除，不會進映像。
 
+**部署（Render）**
+
+~~~
+GitHub push → Actions：建置＋冒煙測試 → GHCR（標籤：commit SHA、latest）→ Render 拉指定 SHA 的映像 → 對外服務
+~~~
+
+- Render 直接使用 CI 測過的映像（Existing Image），不在平台上重新建置，確保「測過的就是上線的」。
+- 正式部署指定**完整 commit SHA**，不用 `latest`：出問題時能追溯是哪一版，也能換回舊 SHA 回溯。
+- 金鑰只在 Render 的環境變數注入，不在映像與程式碼中；健康檢查路徑 `/healthz`。
+- 上線驗證（12/1，手機從外部網路測試）：正題「正式環境為什麼不要用 latest？」回答有根據；反例「Kubernetes 的 Pod 要怎麼設定副本數？」正確回答「資料中沒有找到」。
+
 ## 除錯紀錄
 
 - **模型下架**：`gemini-2.5-flash` 對新用戶回 404，改用 `gemini-3.1-flash-lite`。
 - **Google 暫時忙碌**：生成端常見 503 與 ReadTimeout，加入自動重試（最多 5 次、每次 20 秒）後，7 題都順利完成。
+- **首次發布 GHCR 被拒（denied）**：建置與冒煙測試都通過，只有推送被拒。比對兩個 repo 的 Actions 權限設定一致（都靠 workflow 的 `packages: write`），並發現套件其實已建立、只是沒有標籤，判斷為首次建立套件時的暫時性錯誤；重跑後通過。
 - **金鑰 401**：在 Codespaces 回 `401 ACCESS_TOKEN_TYPE_UNSUPPORTED`。先懷疑新的 `AQ.` 金鑰格式不被支援（升級 SDK 無效），最後比對金鑰長度發現 Codespaces 的是 106、Kaggle 的是 53，原來是貼上時貼了兩次。教訓：先檢查實際狀態（長度、開頭），不要只看錯誤訊息猜原因。程式也改成遇到 401/400/404 直接停下顯示原因。
 
 ## 限制（誠實版）
@@ -98,7 +113,9 @@ docker build -t rag-mini . && docker run -p 8000:8000 -e GOOGLE_API_KEY rag-mini
 - 每次執行的回答用字略有不同（生成模型的特性），結果是依當次輸出判讀。
 - 第 3、4、5 題的標準答案與資料出自同一份摘要，通過代表「找對段落並轉述」，不代表理解或推理能力。
 - 「引用」顯示的是檢索到的前 3 塊，不是模型真正用到的；答案是「沒有找到」時，引用仍會列出不相關的段落。
-- 書架存在記憶體，每次執行都重建（需要呼叫嵌入 API）。
+- 書架存在記憶體，每次啟動都重建（需要呼叫嵌入 API）；免費方案休眠後醒來也會重建，所以第一次回應較慢。
+- Demo 是公開網址，每次提問都會使用我的 Gemini API 額度，目前沒有做次數限制；若額度用完或金鑰移除，服務會自動切到示範模式（只顯示檢索段落）。
+- Render 目前手動指定 SHA 更新版本，尚未自動部署。
 - 模型名稱會隨 Google 調整而下架，需要時請改 `rag_demo.py` 的 `GEN_MODEL`。
 
 ## 金鑰與隱私
@@ -108,6 +125,8 @@ docker build -t rag-mini . && docker run -p 8000:8000 -e GOOGLE_API_KEY rag-mini
 
 ## 之後想做
 
-- 包成 FastAPI（`/healthz`、`/api/ask`），用 Docker 封裝，金鑰在部署時注入。
+- ~~包成 FastAPI、Docker 封裝、部署上線~~（2026-12-01 完成）
+- 加入其他課程（資料分析與視覺化、Kaggle 深度學習實戰），以 `source` 標籤區分科目。
+- 公開 Demo 加上次數限制，避免額度被濫用。
 - 書架改成啟動時自動建好或存檔，避免每次重建。
 - 擴充測試：每題多種問法、需要推理的題目，並加上檢索距離門檻（先蒐集更多資料再決定數值）。
