@@ -1,0 +1,14 @@
+.git
+.github
+.devcontainer
+.vscode
+.venv/
+.env
+*.env
+*.key
+private_docs/
+.chroma/
+__pycache__/
+*.pyc
+tests/
+README.md

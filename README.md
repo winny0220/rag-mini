@@ -63,6 +63,29 @@ python rag_demo.py test --fake-embed --retrieval-only
 - 兩種反例刻意設計：「主題相近但細節不存在」（資料提到 K8s，但沒有 Pod 操作）與「完全無關」。
 - 檢索距離（本次 7 題的觀察，**不是通用門檻**）：明確命中約 0.33～0.38；相關但分散在多塊約 0.46；資料裡沒有但主題相近約 0.72；完全無關約 0.81 以上。
 
+## v2：包成 API 服務（2026-12-01，開發中）
+
+把 `rag_demo.py` 驗證過的流程包成 FastAPI 服務，沿用我在 codespaces-lab 練過的容器化與 CI 流程。
+
+| 端點 | 用途 |
+|---|---|
+| `GET /healthz` | 健康檢查（容器、CI、部署平台都靠它） |
+| `GET /version` | 回報 commit SHA 與模式（live／mock），回溯後確認版本 |
+| `POST /api/ask` | `{"question": "..."}` → 回答＋參考段落（來源、小節、距離） |
+| `GET /` | 簡單的問答網頁 |
+
+**兩種模式**
+- live：有 `GOOGLE_API_KEY` → Gemini 嵌入檢索＋生成回答
+- mock：沒有金鑰（例如 CI）→ 離線嵌入做檢索，只回傳段落；回應帶 `is_mock` 與 `reason`，不會「看起來正常其實是示範模式」
+- 金鑰失效、模型忙碌時降級並回報原因，服務不中斷
+
+~~~bash
+uvicorn app.main:app --port 8000                      # 本機
+docker build -t rag-mini . && docker run -p 8000:8000 -e GOOGLE_API_KEY rag-mini
+~~~
+
+**CI（GitHub Actions）**：建映像 → 冒煙測試（不放金鑰：確認服務啟動、版本正確、處於示範模式、書架找得到 3 段）→ 通過才以 commit SHA 推到 GHCR。私有教材被 `.dockerignore` 排除，不會進映像。
+
 ## 除錯紀錄
 
 - **模型下架**：`gemini-2.5-flash` 對新用戶回 404，改用 `gemini-3.1-flash-lite`。

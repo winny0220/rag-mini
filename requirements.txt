@@ -1,2 +1,4 @@
 google-genai==1.7.0
 chromadb==0.6.3
+fastapi==0.115.*
+uvicorn[standard]==0.32.*

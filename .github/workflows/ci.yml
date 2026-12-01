@@ -1,0 +1,57 @@
+name: ci
+
+on:
+  pull_request:                 # PR：只建置與測試，不產生交付物
+  push:
+    branches: [main]            # main：建置、測試、推送 <SHA> 與 latest
+    tags: ['v*']                # 發版 tag：建置、測試、推送 <SHA> 與版本號
+
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write           # 推送 GHCR 所需
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build image
+        run: docker build --build-arg GIT_SHA=${{ github.sha }} -t rag-mini:ci .
+
+      # CI 不持有任何金鑰 → 服務以示範模式（離線嵌入）啟動。
+      # 驗收：服務能啟動、版本正確、確實在示範模式、而且書架找得到段落。
+      - name: Smoke test
+        run: |
+          docker run -d --name smoke -p 8000:8000 rag-mini:ci
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -fsS localhost:8000/healthz; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then docker logs smoke; exit 1; fi
+          curl -fsS localhost:8000/version | tee /dev/stderr | grep -q '"${{ github.sha }}"'
+          curl -fsS -X POST localhost:8000/api/ask \
+            -H 'Content-Type: application/json' -d '{"question":"正式環境為什麼不要用 latest？"}' \
+            > ask.json
+          cat ask.json
+          python3 -c "import json; d=json.load(open('ask.json')); assert d['is_mock'] is True; assert len(d['sources'])==3; print('smoke ok')"
+          docker rm -f smoke
+
+      - name: Publish to GHCR
+        if: github.event_name == 'push'      # 只有進入 main 或打 tag 才產生交付物
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          IMAGE=$(echo "ghcr.io/${{ github.repository }}" | tr '[:upper:]' '[:lower:]')   # GHCR 路徑必須小寫
+          TAGS="${{ github.sha }}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAGS="$TAGS ${{ github.ref_name }}"
+          else
+            TAGS="$TAGS latest"
+          fi
+          for t in $TAGS; do
+            docker tag rag-mini:ci "$IMAGE:$t"
+            docker push "$IMAGE:$t"
+          done
